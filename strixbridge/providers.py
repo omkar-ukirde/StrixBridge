@@ -18,6 +18,11 @@ import httpx
 logger = logging.getLogger("strixbridge")
 
 
+class RateLimitError(Exception):
+    """Raised when a provider returns a rate limit / capacity error (429)."""
+    pass
+
+
 class ProviderType(str, Enum):
     API = "api"      # Standard OpenAI-compatible API
     CLI = "cli"      # CLI tool (claude, gemini)
@@ -33,6 +38,7 @@ class ProviderStats:
     last_error: Optional[str] = None
     last_error_time: float = 0
     consecutive_errors: int = 0
+    is_rate_limited: bool = False
     total_requests: int = 0
     total_tokens: int = 0
 
@@ -48,9 +54,15 @@ class ProviderStats:
         if self.daily_limit > 0 and self.requests_today >= self.daily_limit:
             return False
 
-        # Cooldown after consecutive errors (exponential backoff)
+        # Cooldown after consecutive errors
         if self.consecutive_errors > 0:
-            cooldown = min(300, 2 ** self.consecutive_errors)  # Max 5 min
+            if self.is_rate_limited:
+                # Gentle cooldown for rate limits: 10s, 20s, 30s (max 30s)
+                # These are transient — the provider will recover soon
+                cooldown = min(30, 10 * self.consecutive_errors)
+            else:
+                # Longer cooldown for hard errors: 2, 4, 8… (max 5 min)
+                cooldown = min(300, 2 ** self.consecutive_errors)
             if now - self.last_error_time < cooldown:
                 return False
 
@@ -61,12 +73,23 @@ class ProviderStats:
         self.total_requests += 1
         self.total_tokens += tokens
         self.consecutive_errors = 0
+        self.is_rate_limited = False
 
     def record_error(self, error: str):
         self.last_error = error
         self.last_error_time = time.time()
         self.consecutive_errors += 1
+        self.is_rate_limited = False
         self.requests_today += 1  # Still counts toward daily limit
+
+    def record_rate_limit(self, error: str):
+        """Record a rate-limit error — shorter cooldown, doesn't consume daily quota."""
+        self.last_error = error
+        self.last_error_time = time.time()
+        self.consecutive_errors += 1
+        self.is_rate_limited = True
+        # Don't increment requests_today — rate-limited requests shouldn't
+        # count against the daily quota since they weren't actually served.
 
 
 @dataclass
@@ -89,6 +112,11 @@ class Provider:
 
 class ProviderManager:
     """Manages multiple LLM providers with intelligent routing."""
+
+    # Number of retries within a single provider for transient (429) errors
+    RATE_LIMIT_RETRIES = 2
+    # Base wait time (seconds) between rate-limit retries
+    RATE_LIMIT_RETRY_BASE = 10
 
     def __init__(self, config: dict):
         self.providers: list[Provider] = []
@@ -150,6 +178,15 @@ class ProviderManager:
         else:  # fallback — try in order
             return available[0]
 
+    @staticmethod
+    def _is_rate_limit_error(error_text: str) -> bool:
+        """Detect if an error message indicates a rate-limit / capacity issue."""
+        indicators = ["429", "rate limit", "rate_limit", "ratelim", "no capacity",
+                       "too many requests", "quota exceeded", "resource exhausted",
+                       "capacity available"]
+        lower = error_text.lower()
+        return any(ind in lower for ind in indicators)
+
     async def chat_completion(self, request_data: dict) -> dict:
         """Route a chat completion request to the best available provider."""
         # Try providers until one succeeds
@@ -179,10 +216,22 @@ class ProviderManager:
                 logger.info(f"✓ Success via {provider.name} (tokens: {tokens})")
                 return result
 
+            except RateLimitError as e:
+                error_msg = str(e)
+                provider.stats.record_rate_limit(error_msg)
+                logger.warning(f"✗ {provider.name} rate-limited: {error_msg[:200]}")
+                last_error = e
+                continue
+
             except Exception as e:
                 error_msg = str(e)
-                provider.stats.record_error(error_msg)
-                logger.warning(f"✗ {provider.name} failed: {error_msg}")
+                # Check if this is actually a rate-limit error masquerading as generic
+                if self._is_rate_limit_error(error_msg):
+                    provider.stats.record_rate_limit(error_msg)
+                    logger.warning(f"✗ {provider.name} rate-limited: {error_msg[:200]}")
+                else:
+                    provider.stats.record_error(error_msg)
+                    logger.warning(f"✗ {provider.name} failed: {error_msg[:200]}")
                 last_error = e
                 continue
 
@@ -215,6 +264,11 @@ class ProviderManager:
         logger.debug(f"API call to {url} with model {data['model']}")
 
         response = await client.post(url, json=data, headers=headers)
+
+        # Detect rate limiting specifically
+        if response.status_code == 429:
+            error_body = response.text[:500]
+            raise RateLimitError(f"HTTP 429: {error_body}")
 
         if response.status_code != 200:
             error_body = response.text[:500]
@@ -268,7 +322,10 @@ class ProviderManager:
         )
 
         if proc.returncode != 0:
-            raise Exception(f"claude exit code {proc.returncode}: {stderr.decode()[:500]}")
+            error_text = stderr.decode()[:500]
+            if self._is_rate_limit_error(error_text):
+                raise RateLimitError(f"claude exit code {proc.returncode}: {error_text}")
+            raise Exception(f"claude exit code {proc.returncode}: {error_text}")
 
         output = stdout.decode().strip()
 
@@ -295,74 +352,110 @@ class ProviderManager:
         return self._wrap_openai_response(text, "claude-code")
 
     async def _call_gemini_cli(self, provider: Provider, prompt: str) -> dict:
-        """Call Gemini CLI in non-interactive mode.
+        """Call Gemini CLI in non-interactive mode with built-in retry for 429s.
 
         Gemini CLI (gemini-cli) supports:
           - Positional prompt: gemini-cli "your prompt"
           - Stdin pipe: echo "prompt" | gemini-cli
           - JSON output: --output-format json
         We use stdin pipe + args from config for reliability with long prompts.
+
+        If Gemini returns a 429 / capacity error, we retry up to
+        RATE_LIMIT_RETRIES times with increasing backoff before giving up.
         """
         cmd = [provider.command] + provider.args
+        last_error_text = ""
 
-        logger.debug(f"Running: {' '.join(cmd)}")
+        for attempt in range(self.RATE_LIMIT_RETRIES + 1):
+            logger.debug(f"Running (attempt {attempt + 1}): {' '.join(cmd)}")
 
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(input=prompt.encode()),
+                timeout=180,  # Gemini can be slower on first call
+            )
+
+            if proc.returncode != 0:
+                error_text = stderr.decode()[:500]
+                # Filter out harmless deprecation warnings
+                real_errors = [
+                    line for line in error_text.splitlines()
+                    if "DeprecationWarning" not in line and "trace-deprecation" not in line
+                ]
+
+                if real_errors:
+                    last_error_text = " ".join(real_errors)
+
+                    # Check if this is a rate-limit / capacity error
+                    if self._is_rate_limit_error(last_error_text):
+                        if attempt < self.RATE_LIMIT_RETRIES:
+                            wait_time = self.RATE_LIMIT_RETRY_BASE * (attempt + 1)
+                            logger.info(
+                                f"⏳ Rate limited by Gemini, retrying in {wait_time}s "
+                                f"(attempt {attempt + 1}/{self.RATE_LIMIT_RETRIES + 1})"
+                            )
+                            await asyncio.sleep(wait_time)
+                            continue
+                        # All retries exhausted — raise as RateLimitError
+                        raise RateLimitError(
+                            f"gemini-cli rate limited after {self.RATE_LIMIT_RETRIES + 1} attempts: "
+                            f"{last_error_text[:300]}"
+                        )
+
+                    # Non-rate-limit error — fail immediately
+                    raise Exception(
+                        f"gemini-cli exit code {proc.returncode}: {last_error_text}"
+                    )
+                # No real errors (only deprecation warnings) — treat as success
+                # and fall through to parse output
+
+            # Success — parse output
+            output = stdout.decode().strip()
+
+            # Try to parse JSON output if --output-format json was used
+            try:
+                gemini_response = json.loads(output)
+                # Gemini CLI JSON format may vary — extract text content
+                if isinstance(gemini_response, dict):
+                    # Try common response keys
+                    text = (
+                        gemini_response.get("response", "")
+                        or gemini_response.get("result", "")
+                        or gemini_response.get("content", "")
+                        or gemini_response.get("text", "")
+                        or output
+                    )
+                elif isinstance(gemini_response, list):
+                    # Stream JSON — collect all text responses
+                    texts = []
+                    for item in gemini_response:
+                        if isinstance(item, dict):
+                            t = item.get("response", "") or item.get("text", "") or item.get("content", "")
+                            if t:
+                                texts.append(t)
+                    text = "\n".join(texts) if texts else output
+                else:
+                    text = str(gemini_response)
+            except json.JSONDecodeError:
+                # Plain text output — use as-is
+                text = output
+
+            if not text:
+                raise Exception("Gemini CLI returned empty response")
+
+            return self._wrap_openai_response(text, "gemini-cli")
+
+        # Should not reach here, but just in case
+        raise RateLimitError(
+            f"gemini-cli rate limited after {self.RATE_LIMIT_RETRIES + 1} attempts: "
+            f"{last_error_text[:300]}"
         )
-
-        stdout, stderr = await asyncio.wait_for(
-            proc.communicate(input=prompt.encode()),
-            timeout=180,  # Gemini can be slower on first call
-        )
-
-        if proc.returncode != 0:
-            error_text = stderr.decode()[:500]
-            # Filter out harmless deprecation warnings
-            real_errors = [
-                line for line in error_text.splitlines()
-                if "DeprecationWarning" not in line and "trace-deprecation" not in line
-            ]
-            if proc.returncode != 0 and real_errors:
-                raise Exception(f"gemini-cli exit code {proc.returncode}: {' '.join(real_errors)}")
-
-        output = stdout.decode().strip()
-
-        # Try to parse JSON output if --output-format json was used
-        try:
-            gemini_response = json.loads(output)
-            # Gemini CLI JSON format may vary — extract text content
-            if isinstance(gemini_response, dict):
-                # Try common response keys
-                text = (
-                    gemini_response.get("response", "")
-                    or gemini_response.get("result", "")
-                    or gemini_response.get("content", "")
-                    or gemini_response.get("text", "")
-                    or output
-                )
-            elif isinstance(gemini_response, list):
-                # Stream JSON — collect all text responses
-                texts = []
-                for item in gemini_response:
-                    if isinstance(item, dict):
-                        t = item.get("response", "") or item.get("text", "") or item.get("content", "")
-                        if t:
-                            texts.append(t)
-                text = "\n".join(texts) if texts else output
-            else:
-                text = str(gemini_response)
-        except json.JSONDecodeError:
-            # Plain text output — use as-is
-            text = output
-
-        if not text:
-            raise Exception("Gemini CLI returned empty response")
-
-        return self._wrap_openai_response(text, "gemini-cli")
 
     @staticmethod
     def _wrap_openai_response(text: str, model: str) -> dict:
@@ -405,6 +498,7 @@ class ProviderManager:
                 "total_tokens": p.stats.total_tokens,
                 "last_error": p.stats.last_error,
                 "consecutive_errors": p.stats.consecutive_errors,
+                "is_rate_limited": p.stats.is_rate_limited,
             })
         return status
 

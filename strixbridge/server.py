@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .providers import ProviderManager
+from .providers import ProviderManager, RateLimitError
 
 # ─── Logging ──────────────────────────────────────────────────────────────
 
@@ -143,12 +143,35 @@ async def chat_completions(request: Request):
         logger.info(f"→ Response: {len(content)} chars via {result.get('model', '?')}")
         return JSONResponse(content=result)
     except Exception as e:
-        logger.error(f"✗ All providers failed: {e}")
+        error_str = str(e)
+        # Distinguish rate-limit failures from hard failures
+        is_rate_limit = (
+            isinstance(e.__cause__, RateLimitError)
+            or "rate limit" in error_str.lower()
+            or "429" in error_str
+            or "capacity" in error_str.lower()
+        )
+
+        if is_rate_limit:
+            logger.warning(f"⏳ All providers rate-limited: {error_str[:200]}")
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": {
+                        "message": f"StrixBridge: all providers rate-limited, retry shortly",
+                        "type": "rate_limit_error",
+                        "code": "rate_limit",
+                    }
+                },
+                headers={"Retry-After": "15"},
+            )
+
+        logger.error(f"✗ All providers failed: {error_str[:200]}")
         raise HTTPException(
             status_code=503,
             detail={
                 "error": {
-                    "message": f"StrixBridge: all providers failed — {str(e)}",
+                    "message": f"StrixBridge: all providers failed — {error_str}",
                     "type": "strixbridge_error",
                     "code": "all_providers_failed",
                 }

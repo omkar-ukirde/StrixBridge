@@ -1,0 +1,174 @@
+(venv)─(bandit㉿payatu)-[~/Desktop/BCG MCP/Strix/StrixBridge]
+└─$ python -m strixbridge 
+
+  ____  _        _      ____       _     _
+ / ___|| |_ _ __(_)_  _| __ ) _ __(_) __| | __ _  ___
+ \___ \| __| '__| \ \/ /  _ \| '__| |/ _` |/ _` |/ _ \
+  ___) | |_| |  | |>  <| |_) | |  | | (_| | (_| |  __/
+ |____/ \__|_|  |_/_/\_\____/|_|  |_|\__,_|\__, |\___|
+                                            |___/
+    Free LLM proxy for Strix security scanner
+    
+INFO:     Started server process [188612]
+INFO:     Waiting for application startup.
+16:33:48 │ INFO    │ strixbridge │ Loaded config from /home/bandit/Desktop/BCG MCP/Strix/StrixBridge/config.yaml
+16:33:48 │ INFO    │ strixbridge │ Loaded provider: gemini_cli (cli) — model: 
+16:33:48 │ INFO    │ strixbridge │ ✓ 1 provider(s) enabled
+16:33:48 │ INFO    │ strixbridge │   → gemini_cli: gemini-cli (100000 req/day)
+16:33:48 │ INFO    │ strixbridge │ ============================================================
+16:33:48 │ INFO    │ strixbridge │   StrixBridge is running!
+16:33:48 │ INFO    │ strixbridge │   Proxy endpoint: http://0.0.0.0:8000/v1
+16:33:48 │ INFO    │ strixbridge │ 
+16:33:48 │ INFO    │ strixbridge │   Configure Strix with:
+16:33:48 │ INFO    │ strixbridge │     export LLM_API_BASE="http://localhost:8000/v1"
+16:33:48 │ INFO    │ strixbridge │     export LLM_API_KEY="strixbridge"
+16:33:48 │ INFO    │ strixbridge │     export STRIX_LLM="openai/strixbridge"
+16:33:48 │ INFO    │ strixbridge │ ============================================================
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+16:40:43 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=2
+16:40:43 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:40:56 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 3)
+16:40:56 │ INFO    │ strixbridge │ → Response: 2 chars via gemini-cli
+INFO:     127.0.0.1:44876 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:41:13 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=3
+16:41:13 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:41:33 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 12)
+16:41:33 │ INFO    │ strixbridge │ → Response: 96 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:41:33 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=4
+16:41:33 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:41:51 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 78)
+16:41:51 │ INFO    │ strixbridge │ → Response: 262 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:41:51 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=5
+16:41:51 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:42:14 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 18)
+16:42:14 │ INFO    │ strixbridge │ → Response: 114 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:42:14 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=6
+16:42:14 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:42:34 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 15)
+16:42:34 │ INFO    │ strixbridge │ → Response: 134 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:42:34 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=7
+16:42:34 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:42:52 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 63)
+16:42:52 │ INFO    │ strixbridge │ → Response: 210 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:42:52 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=8
+16:42:52 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:43:10 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 66)
+16:43:10 │ INFO    │ strixbridge │ → Response: 234 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:43:10 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=9
+16:43:10 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:43:26 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 63)
+16:43:26 │ INFO    │ strixbridge │ → Response: 210 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:43:26 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=10
+16:43:26 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:44:18 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 156)
+16:44:18 │ INFO    │ strixbridge │ → Response: 379 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:44:18 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=11
+16:44:18 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:44:40 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 18)
+16:44:40 │ INFO    │ strixbridge │ → Response: 114 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:44:40 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=12
+16:44:40 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:44:59 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 63)
+16:44:59 │ INFO    │ strixbridge │ → Response: 210 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:44:59 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=13
+16:44:59 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:45:21 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 63)
+16:45:21 │ INFO    │ strixbridge │ → Response: 210 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:45:21 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=14
+16:45:21 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:45:45 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 18)
+16:45:45 │ INFO    │ strixbridge │ → Response: 114 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:45:45 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=15
+16:45:45 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:46:02 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 66)
+16:46:02 │ INFO    │ strixbridge │ → Response: 230 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:46:02 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=16
+16:46:02 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:46:19 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 69)
+16:46:19 │ INFO    │ strixbridge │ → Response: 234 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:46:19 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=17
+16:46:19 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:46:44 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 15)
+16:46:44 │ INFO    │ strixbridge │ → Response: 134 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:46:44 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=18
+16:46:44 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:47:02 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 69)
+16:47:02 │ INFO    │ strixbridge │ → Response: 234 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:47:02 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=19
+16:47:02 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:47:48 │ WARNING │ strixbridge │ ✗ gemini_cli failed: gemini-cli exit code 1: Loaded cached credentials. MCP server 'burp': HTTP connection failed, attempting SSE fallback... MCP server 'burp': SSE fallback also failed. Attempt 1 failed with status 429. Retrying with backoff... _GaxiosError: [{   "error": {     "code": 429,     "message": "No capacity available for model gemini-3-pro-preview on the server",     "errors": [       {         "message": "No capacity available for model gemini-3-pro-preview on the server",         "domain": "global",         "reason": "rateLim
+16:47:48 │ ERROR   │ strixbridge │ ✗ All providers failed: All providers failed. Last error: gemini-cli exit code 1: Loaded cached credentials. MCP server 'burp': HTTP connection failed, attempting SSE fallback... MCP server 'burp': SSE fallback also failed. Attempt 1 failed with status 429. Retrying with backoff... _GaxiosError: [{   "error": {     "code": 429,     "message": "No capacity available for model gemini-3-pro-preview on the server",     "errors": [       {         "message": "No capacity available for model gemini-3-pro-preview on the server",         "domain": "global",         "reason": "rateLim. Tried: {'gemini_cli'}. Enable more providers in config.yaml or check API keys.
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 503 Service Unavailable
+16:47:48 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=19
+16:47:48 │ ERROR   │ strixbridge │ ✗ All providers failed: All providers failed. Last error: None. Tried: set(). Enable more providers in config.yaml or check API keys.
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 503 Service Unavailable
+16:47:49 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=19
+16:47:49 │ ERROR   │ strixbridge │ ✗ All providers failed: All providers failed. Last error: None. Tried: set(). Enable more providers in config.yaml or check API keys.
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 503 Service Unavailable
+16:47:51 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=19
+16:47:51 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:48:41 │ WARNING │ strixbridge │ ✗ gemini_cli failed: gemini-cli exit code 1: Loaded cached credentials. MCP server 'burp': HTTP connection failed, attempting SSE fallback... MCP server 'burp': SSE fallback also failed. Attempt 1 failed with status 429. Retrying with backoff... _GaxiosError: [{   "error": {     "code": 429,     "message": "No capacity available for model gemini-3-pro-preview on the server",     "errors": [       {         "message": "No capacity available for model gemini-3-pro-preview on the server",         "domain": "global",         "reason": "rateLim                                                                                                                                                                                
+16:48:41 │ ERROR   │ strixbridge │ ✗ All providers failed: All providers failed. Last error: gemini-cli exit code 1: Loaded cached credentials. MCP server 'burp': HTTP connection failed, attempting SSE fallback... MCP server 'burp': SSE fallback also failed. Attempt 1 failed with status 429. Retrying with backoff... _GaxiosError: [{   "error": {     "code": 429,     "message": "No capacity available for model gemini-3-pro-preview on the server",     "errors": [       {         "message": "No capacity available for model gemini-3-pro-preview on the server",         "domain": "global",         "reason": "rateLim. Tried: {'gemini_cli'}. Enable more providers in config.yaml or check API keys.                                                           
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 503 Service Unavailable                                                                                                     
+16:48:42 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=19                                                                                                                 
+16:48:42 │ ERROR   │ strixbridge │ ✗ All providers failed: All providers failed. Last error: None. Tried: set(). Enable more providers in config.yaml or check API keys.
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 503 Service Unavailable
+16:48:42 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=19
+16:48:42 │ ERROR   │ strixbridge │ ✗ All providers failed: All providers failed. Last error: None. Tried: set(). Enable more providers in config.yaml or check API keys.
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 503 Service Unavailable
+16:48:46 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=19
+16:48:46 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:49:19 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 12)
+16:49:19 │ INFO    │ strixbridge │ → Response: 96 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:49:19 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=20
+16:49:19 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:49:37 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 57)
+16:49:37 │ INFO    │ strixbridge │ → Response: 229 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:49:37 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=21
+16:49:37 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:49:55 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 60)
+16:49:55 │ INFO    │ strixbridge │ → Response: 239 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:49:55 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=22
+16:49:55 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:50:13 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 57)
+16:50:13 │ INFO    │ strixbridge │ → Response: 193 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:50:13 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=23
+16:50:13 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:50:29 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 18)
+16:50:29 │ INFO    │ strixbridge │ → Response: 113 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:50:29 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=24
+16:50:29 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:51:05 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 18)
+16:51:05 │ INFO    │ strixbridge │ → Response: 114 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:51:05 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=25
+16:51:05 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:53:26 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 72)
+16:53:26 │ INFO    │ strixbridge │ → Response: 256 chars via gemini-cli
+INFO:     127.0.0.1:47522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+16:53:26 │ INFO    │ strixbridge │ ← Request: model=strixbridge, messages=26
+16:53:26 │ INFO    │ strixbridge │ Trying provider: gemini_cli
+16:53:55 │ INFO    │ strixbridge │ ✓ Success via gemini_cli (tokens: 99)
+16:53:55 │ INFO    │ strixbridge │ → Response: 323 chars via gemini-cli
