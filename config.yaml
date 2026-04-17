@@ -1,0 +1,120 @@
+# StrixBridge Configuration
+# Multi-provider rotating proxy for running Strix with free LLM credits.
+#
+# HOW IT WORKS:
+#   With strategy "rotate", StrixBridge distributes requests across ALL enabled
+#   providers in round-robin fashion. Example with 3 providers enabled:
+#     Request 1 → Google AI Studio
+#     Request 2 → Groq
+#     Request 3 → Claude Code CLI
+#     Request 4 → Google AI Studio  (back to start)
+#     ...
+#   This maximizes your total free usage. If one provider hits its daily limit
+#   or errors out, it's automatically skipped until it recovers.
+#
+# QUICK START:
+#   1. Get free API keys from the links below (no credit card needed)
+#   2. Set enabled: true and paste your keys
+#   3. Run: source venv/bin/activate && python -m strixbridge
+#   4. In another terminal: source setup_env.sh && strix --target ./app
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+
+# Routing strategy:
+#   "rotate"   — round-robin across ALL enabled providers (RECOMMENDED)
+#   "fallback" — try first provider, fall back to next on error
+#   "random"   — random selection each request
+strategy: "rotate"
+
+providers:
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  # CLI-BASED PROVIDERS — Use existing subscription credits
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  # Claude Code CLI — Uses your Claude Pro/Max subscription credits
+  # Install:  npm install -g @anthropic-ai/claude-code
+  # Verify:   claude --version
+  # Credits:  Included in Pro ($20/mo) or Max ($100/mo) subscription
+  # This is UNLIMITED (within your subscription) and high quality.
+  claude_code:
+    enabled: false
+    command: "claude"  # Uses PATH. Override with full path if needed.
+    args: ["-p", "--output-format", "json", "--max-turns", "1"]
+    daily_limit: 0  # 0 = unlimited (subscription-based)
+
+  # Gemini CLI — Uses your Google account credits
+  # Install:  npm install -g @anthropic-ai/gemini-cli
+  # Verify:   gemini-cli --version
+  # Credits:  1000 req/day free with Google account
+  gemini_cli:
+    enabled: true
+    command: "gemini-cli"
+    args: ["--output-format", "json"]
+    daily_limit: 1000
+
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  # FREE API PROVIDERS — No credit card, no subscription needed
+  # Enable multiple to maximize total free requests per day!
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  # Google AI Studio | 250 req/day free | https://aistudio.google.com/apikey
+  google_ai_studio:
+    enabled: false
+    api_key: ""
+    model: "gemini-2.0-flash"
+    base_url: "https://generativelanguage.googleapis.com/v1beta/openai"
+    daily_limit: 250
+
+  # Groq | ~1000 req/day free | https://console.groq.com/keys
+  # Ultra-fast inference. Great for high-volume scanning.
+  groq:
+    enabled: false
+    api_key: ""
+    model: "llama-3.3-70b-versatile"
+    base_url: "https://api.groq.com/openai/v1"
+    daily_limit: 1000
+
+  # OpenRouter | 200 req/day free | https://openrouter.ai/keys
+  # Gateway to many free models. Use :free suffix models.
+  openrouter:
+    enabled: false
+    api_key: ""
+    model: "google/gemini-2.0-flash-exp:free"
+    base_url: "https://openrouter.ai/api/v1"
+    daily_limit: 200
+
+  # Mistral | 1B tokens/month free | https://console.mistral.ai/api-keys
+  # Strong reasoning model, good for code security analysis.
+  mistral:
+    enabled: false
+    api_key: ""
+    model: "mistral-small-latest"
+    base_url: "https://api.mistral.ai/v1"
+    daily_limit: 1000
+
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  # LOCAL MODELS — Free & unlimited, runs on your hardware
+  # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  # Ollama | Unlimited | https://ollama.com
+  # Install: curl -fsSL https://ollama.com/install.sh | sh
+  # Then:    ollama pull llama3.1:8b
+  ollama:
+    enabled: false
+    model: "llama3.1:8b"
+    base_url: "http://localhost:11434/v1"
+    api_key: "ollama"
+    daily_limit: 0
+
+# ──────────────────────────────────────────────────────────────────────
+# TOTAL FREE REQUESTS PER DAY (if all free APIs + Claude Code enabled):
+#   Claude Code:       Unlimited (subscription)
+#   Google AI Studio:  250
+#   Groq:              1,000
+#   OpenRouter:        200
+#   Mistral:           1,000
+#   ─────────────────────────
+#   TOTAL:             2,450+ requests/day (plus unlimited Claude Code)
+# ──────────────────────────────────────────────────────────────────────

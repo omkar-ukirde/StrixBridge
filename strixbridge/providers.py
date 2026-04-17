@@ -1,0 +1,413 @@
+"""
+StrixBridge Provider Manager
+
+Manages multiple free LLM providers with rotation, failover, and rate-limit tracking.
+"""
+
+import asyncio
+import json
+import logging
+import subprocess
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Optional
+
+import httpx
+
+logger = logging.getLogger("strixbridge")
+
+
+class ProviderType(str, Enum):
+    API = "api"      # Standard OpenAI-compatible API
+    CLI = "cli"      # CLI tool (claude, gemini)
+    LOCAL = "local"  # Local model (ollama)
+
+
+@dataclass
+class ProviderStats:
+    """Track usage and rate limits per provider."""
+    requests_today: int = 0
+    daily_limit: int = 0  # 0 = unlimited
+    last_reset: float = field(default_factory=time.time)
+    last_error: Optional[str] = None
+    last_error_time: float = 0
+    consecutive_errors: int = 0
+    total_requests: int = 0
+    total_tokens: int = 0
+
+    def is_available(self) -> bool:
+        """Check if provider is within rate limits and not in error cooldown."""
+        # Reset daily counter
+        now = time.time()
+        if now - self.last_reset > 86400:  # 24 hours
+            self.requests_today = 0
+            self.last_reset = now
+
+        # Check daily limit
+        if self.daily_limit > 0 and self.requests_today >= self.daily_limit:
+            return False
+
+        # Cooldown after consecutive errors (exponential backoff)
+        if self.consecutive_errors > 0:
+            cooldown = min(300, 2 ** self.consecutive_errors)  # Max 5 min
+            if now - self.last_error_time < cooldown:
+                return False
+
+        return True
+
+    def record_success(self, tokens: int = 0):
+        self.requests_today += 1
+        self.total_requests += 1
+        self.total_tokens += tokens
+        self.consecutive_errors = 0
+
+    def record_error(self, error: str):
+        self.last_error = error
+        self.last_error_time = time.time()
+        self.consecutive_errors += 1
+        self.requests_today += 1  # Still counts toward daily limit
+
+
+@dataclass
+class Provider:
+    """A configured LLM provider."""
+    name: str
+    provider_type: ProviderType
+    enabled: bool = False
+    model: str = ""
+    api_key: str = ""
+    base_url: str = ""
+    command: str = ""
+    args: list = field(default_factory=list)
+    daily_limit: int = 0
+    stats: ProviderStats = field(default_factory=ProviderStats)
+
+    def __post_init__(self):
+        self.stats.daily_limit = self.daily_limit
+
+
+class ProviderManager:
+    """Manages multiple LLM providers with intelligent routing."""
+
+    def __init__(self, config: dict):
+        self.providers: list[Provider] = []
+        self.strategy = config.get("strategy", "fallback")
+        self._rotate_index = 0
+        self._http_client: Optional[httpx.AsyncClient] = None
+
+        self._load_providers(config.get("providers", {}))
+
+    def _load_providers(self, providers_config: dict):
+        """Load providers from config, detecting CLI vs API types."""
+        for name, cfg in providers_config.items():
+            if not cfg.get("enabled", False):
+                continue
+
+            # Detect provider type
+            if cfg.get("command"):
+                ptype = ProviderType.CLI
+            elif "localhost" in cfg.get("base_url", "") or "127.0.0.1" in cfg.get("base_url", ""):
+                ptype = ProviderType.LOCAL
+            else:
+                ptype = ProviderType.API
+
+            provider = Provider(
+                name=name,
+                provider_type=ptype,
+                enabled=True,
+                model=cfg.get("model", ""),
+                api_key=cfg.get("api_key", ""),
+                base_url=cfg.get("base_url", ""),
+                command=cfg.get("command", ""),
+                args=cfg.get("args", []),
+                daily_limit=cfg.get("daily_limit", 0),
+            )
+            self.providers.append(provider)
+            logger.info(f"Loaded provider: {name} ({ptype.value}) — model: {provider.model}")
+
+        if not self.providers:
+            logger.warning("No providers enabled! Edit config.yaml and enable at least one provider.")
+
+    async def get_http_client(self) -> httpx.AsyncClient:
+        if self._http_client is None or self._http_client.is_closed:
+            self._http_client = httpx.AsyncClient(timeout=120.0)
+        return self._http_client
+
+    def _select_provider(self) -> Optional[Provider]:
+        """Select the next provider based on strategy."""
+        available = [p for p in self.providers if p.stats.is_available()]
+        if not available:
+            return None
+
+        if self.strategy == "rotate":
+            idx = self._rotate_index % len(available)
+            self._rotate_index += 1
+            return available[idx]
+        elif self.strategy == "random":
+            import random
+            return random.choice(available)
+        else:  # fallback — try in order
+            return available[0]
+
+    async def chat_completion(self, request_data: dict) -> dict:
+        """Route a chat completion request to the best available provider."""
+        # Try providers until one succeeds
+        tried = set()
+        last_error = None
+
+        for _ in range(len(self.providers)):
+            provider = self._select_provider()
+            if provider is None or provider.name in tried:
+                break
+
+            tried.add(provider.name)
+            logger.info(f"Trying provider: {provider.name}")
+
+            try:
+                if provider.provider_type == ProviderType.CLI:
+                    result = await self._call_cli(provider, request_data)
+                else:
+                    result = await self._call_api(provider, request_data)
+
+                # Estimate tokens from response
+                tokens = 0
+                if "usage" in result:
+                    tokens = result["usage"].get("total_tokens", 0)
+                provider.stats.record_success(tokens)
+
+                logger.info(f"✓ Success via {provider.name} (tokens: {tokens})")
+                return result
+
+            except Exception as e:
+                error_msg = str(e)
+                provider.stats.record_error(error_msg)
+                logger.warning(f"✗ {provider.name} failed: {error_msg}")
+                last_error = e
+                continue
+
+        raise Exception(
+            f"All providers failed. Last error: {last_error}. "
+            f"Tried: {tried}. "
+            f"Enable more providers in config.yaml or check API keys."
+        )
+
+    async def _call_api(self, provider: Provider, request_data: dict) -> dict:
+        """Call an OpenAI-compatible API provider."""
+        client = await self.get_http_client()
+
+        # Override model with provider's model
+        data = {**request_data}
+        data["model"] = provider.model
+
+        # Build headers
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {provider.api_key}",
+        }
+
+        # OpenRouter needs extra headers
+        if provider.name == "openrouter":
+            headers["HTTP-Referer"] = "https://github.com/strixbridge"
+            headers["X-Title"] = "StrixBridge"
+
+        url = f"{provider.base_url.rstrip('/')}/chat/completions"
+        logger.debug(f"API call to {url} with model {data['model']}")
+
+        response = await client.post(url, json=data, headers=headers)
+
+        if response.status_code != 200:
+            error_body = response.text[:500]
+            raise Exception(f"HTTP {response.status_code}: {error_body}")
+
+        return response.json()
+
+    async def _call_cli(self, provider: Provider, request_data: dict) -> dict:
+        """Call a CLI-based provider (claude, gemini)."""
+        # Extract the last user message as the prompt
+        messages = request_data.get("messages", [])
+        if not messages:
+            raise Exception("No messages in request")
+
+        # Build a combined prompt from messages
+        prompt_parts = []
+        for msg in messages:
+            role = msg.get("role", "user")
+            content = msg.get("content", "")
+            if isinstance(content, list):
+                # Handle multipart content
+                text_parts = [p.get("text", "") for p in content if p.get("type") == "text"]
+                content = "\n".join(text_parts)
+            prompt_parts.append(f"[{role.upper()}]: {content}")
+
+        full_prompt = "\n\n".join(prompt_parts)
+
+        if provider.name == "claude_code":
+            return await self._call_claude_code(provider, full_prompt)
+        elif provider.name == "gemini_cli":
+            return await self._call_gemini_cli(provider, full_prompt)
+        else:
+            raise Exception(f"Unknown CLI provider: {provider.name}")
+
+    async def _call_claude_code(self, provider: Provider, prompt: str) -> dict:
+        """Call Claude Code CLI in pipe mode."""
+        cmd = [provider.command] + provider.args
+
+        logger.debug(f"Running: {' '.join(cmd)}")
+
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+        stdout, stderr = await asyncio.wait_for(
+            proc.communicate(input=prompt.encode()),
+            timeout=120,
+        )
+
+        if proc.returncode != 0:
+            raise Exception(f"claude exit code {proc.returncode}: {stderr.decode()[:500]}")
+
+        output = stdout.decode().strip()
+
+        # Claude Code with --output-format json returns a JSON object
+        try:
+            claude_response = json.loads(output)
+            # Extract the text content from Claude Code's JSON response
+            if isinstance(claude_response, dict):
+                text = claude_response.get("result", output)
+            elif isinstance(claude_response, list):
+                # Stream format — last item typically has the result
+                text = ""
+                for item in claude_response:
+                    if isinstance(item, dict) and item.get("type") == "result":
+                        text = item.get("result", "")
+                        break
+                if not text:
+                    text = output
+            else:
+                text = output
+        except json.JSONDecodeError:
+            text = output
+
+        return self._wrap_openai_response(text, "claude-code")
+
+    async def _call_gemini_cli(self, provider: Provider, prompt: str) -> dict:
+        """Call Gemini CLI in non-interactive mode.
+
+        Gemini CLI (gemini-cli) supports:
+          - Positional prompt: gemini-cli "your prompt"
+          - Stdin pipe: echo "prompt" | gemini-cli
+          - JSON output: --output-format json
+        We use stdin pipe + args from config for reliability with long prompts.
+        """
+        cmd = [provider.command] + provider.args
+
+        logger.debug(f"Running: {' '.join(cmd)}")
+
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+        stdout, stderr = await asyncio.wait_for(
+            proc.communicate(input=prompt.encode()),
+            timeout=180,  # Gemini can be slower on first call
+        )
+
+        if proc.returncode != 0:
+            error_text = stderr.decode()[:500]
+            # Filter out harmless deprecation warnings
+            real_errors = [
+                line for line in error_text.splitlines()
+                if "DeprecationWarning" not in line and "trace-deprecation" not in line
+            ]
+            if proc.returncode != 0 and real_errors:
+                raise Exception(f"gemini-cli exit code {proc.returncode}: {' '.join(real_errors)}")
+
+        output = stdout.decode().strip()
+
+        # Try to parse JSON output if --output-format json was used
+        try:
+            gemini_response = json.loads(output)
+            # Gemini CLI JSON format may vary — extract text content
+            if isinstance(gemini_response, dict):
+                # Try common response keys
+                text = (
+                    gemini_response.get("response", "")
+                    or gemini_response.get("result", "")
+                    or gemini_response.get("content", "")
+                    or gemini_response.get("text", "")
+                    or output
+                )
+            elif isinstance(gemini_response, list):
+                # Stream JSON — collect all text responses
+                texts = []
+                for item in gemini_response:
+                    if isinstance(item, dict):
+                        t = item.get("response", "") or item.get("text", "") or item.get("content", "")
+                        if t:
+                            texts.append(t)
+                text = "\n".join(texts) if texts else output
+            else:
+                text = str(gemini_response)
+        except json.JSONDecodeError:
+            # Plain text output — use as-is
+            text = output
+
+        if not text:
+            raise Exception("Gemini CLI returned empty response")
+
+        return self._wrap_openai_response(text, "gemini-cli")
+
+    @staticmethod
+    def _wrap_openai_response(text: str, model: str) -> dict:
+        """Wrap plain text into an OpenAI-compatible response format."""
+        return {
+            "id": f"strixbridge-{int(time.time())}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": text,
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": len(text.split()) * 2,  # Rough estimate
+                "completion_tokens": len(text.split()),
+                "total_tokens": len(text.split()) * 3,
+            },
+        }
+
+    def get_status(self) -> list[dict]:
+        """Return status of all providers."""
+        status = []
+        for p in self.providers:
+            status.append({
+                "name": p.name,
+                "type": p.provider_type.value,
+                "model": p.model,
+                "enabled": p.enabled,
+                "available": p.stats.is_available(),
+                "requests_today": p.stats.requests_today,
+                "daily_limit": p.stats.daily_limit or "unlimited",
+                "total_requests": p.stats.total_requests,
+                "total_tokens": p.stats.total_tokens,
+                "last_error": p.stats.last_error,
+                "consecutive_errors": p.stats.consecutive_errors,
+            })
+        return status
+
+    async def close(self):
+        if self._http_client and not self._http_client.is_closed:
+            await self._http_client.aclose()
