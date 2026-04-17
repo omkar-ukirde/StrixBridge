@@ -42,6 +42,17 @@ class ProviderStats:
     total_requests: int = 0
     total_tokens: int = 0
 
+    def _get_cooldown(self) -> float:
+        """Return the current cooldown duration in seconds."""
+        if self.consecutive_errors <= 0:
+            return 0
+        if self.is_rate_limited:
+            # Gentle cooldown for rate limits: 10s, 20s, 30s (max 30s)
+            return min(30, 10 * self.consecutive_errors)
+        else:
+            # Longer cooldown for hard errors: 2, 4, 8… (max 5 min)
+            return min(300, 2 ** self.consecutive_errors)
+
     def is_available(self) -> bool:
         """Check if provider is within rate limits and not in error cooldown."""
         # Reset daily counter
@@ -55,18 +66,24 @@ class ProviderStats:
             return False
 
         # Cooldown after consecutive errors
-        if self.consecutive_errors > 0:
-            if self.is_rate_limited:
-                # Gentle cooldown for rate limits: 10s, 20s, 30s (max 30s)
-                # These are transient — the provider will recover soon
-                cooldown = min(30, 10 * self.consecutive_errors)
-            else:
-                # Longer cooldown for hard errors: 2, 4, 8… (max 5 min)
-                cooldown = min(300, 2 ** self.consecutive_errors)
-            if now - self.last_error_time < cooldown:
-                return False
+        cooldown = self._get_cooldown()
+        if cooldown > 0 and now - self.last_error_time < cooldown:
+            return False
 
         return True
+
+    def time_until_available(self) -> float:
+        """Return seconds until this provider exits cooldown (0 if available now)."""
+        if self.daily_limit > 0 and self.requests_today >= self.daily_limit:
+            return float('inf')  # Wait for daily reset — don't block on this
+
+        cooldown = self._get_cooldown()
+        if cooldown <= 0:
+            return 0
+
+        elapsed = time.time() - self.last_error_time
+        remaining = cooldown - elapsed
+        return max(0, remaining)
 
     def record_success(self, tokens: int = 0):
         self.requests_today += 1
@@ -187,53 +204,82 @@ class ProviderManager:
         lower = error_text.lower()
         return any(ind in lower for ind in indicators)
 
+    # Maximum time (seconds) to hold a request waiting for a provider to exit cooldown
+    WAIT_FOR_PROVIDER_TIMEOUT = 60
+
     async def chat_completion(self, request_data: dict) -> dict:
-        """Route a chat completion request to the best available provider."""
-        # Try providers until one succeeds
+        """Route a chat completion request to the best available provider.
+
+        If all providers are in cooldown (e.g. after a 429), this method will
+        WAIT for the soonest one to become available rather than instantly
+        returning a 503. This prevents the cascade of rapid Strix retries
+        all hitting an empty provider set.
+        """
         tried = set()
         last_error = None
 
-        for _ in range(len(self.providers)):
-            provider = self._select_provider()
-            if provider is None or provider.name in tried:
-                break
+        # Outer loop: allows waiting for cooldown + retrying
+        total_waited = 0
+        while total_waited < self.WAIT_FOR_PROVIDER_TIMEOUT:
+            # Inner loop: try all currently available providers
+            for _ in range(len(self.providers)):
+                provider = self._select_provider()
+                if provider is None or provider.name in tried:
+                    break
 
-            tried.add(provider.name)
-            logger.info(f"Trying provider: {provider.name}")
+                tried.add(provider.name)
+                logger.info(f"Trying provider: {provider.name}")
 
-            try:
-                if provider.provider_type == ProviderType.CLI:
-                    result = await self._call_cli(provider, request_data)
-                else:
-                    result = await self._call_api(provider, request_data)
+                try:
+                    if provider.provider_type == ProviderType.CLI:
+                        result = await self._call_cli(provider, request_data)
+                    else:
+                        result = await self._call_api(provider, request_data)
 
-                # Estimate tokens from response
-                tokens = 0
-                if "usage" in result:
-                    tokens = result["usage"].get("total_tokens", 0)
-                provider.stats.record_success(tokens)
+                    # Estimate tokens from response
+                    tokens = 0
+                    if "usage" in result:
+                        tokens = result["usage"].get("total_tokens", 0)
+                    provider.stats.record_success(tokens)
 
-                logger.info(f"✓ Success via {provider.name} (tokens: {tokens})")
-                return result
+                    logger.info(f"✓ Success via {provider.name} (tokens: {tokens})")
+                    return result
 
-            except RateLimitError as e:
-                error_msg = str(e)
-                provider.stats.record_rate_limit(error_msg)
-                logger.warning(f"✗ {provider.name} rate-limited: {error_msg[:200]}")
-                last_error = e
-                continue
-
-            except Exception as e:
-                error_msg = str(e)
-                # Check if this is actually a rate-limit error masquerading as generic
-                if self._is_rate_limit_error(error_msg):
+                except RateLimitError as e:
+                    error_msg = str(e)
                     provider.stats.record_rate_limit(error_msg)
                     logger.warning(f"✗ {provider.name} rate-limited: {error_msg[:200]}")
-                else:
-                    provider.stats.record_error(error_msg)
-                    logger.warning(f"✗ {provider.name} failed: {error_msg[:200]}")
-                last_error = e
-                continue
+                    last_error = e
+                    continue
+
+                except Exception as e:
+                    error_msg = str(e)
+                    if self._is_rate_limit_error(error_msg):
+                        provider.stats.record_rate_limit(error_msg)
+                        logger.warning(f"✗ {provider.name} rate-limited: {error_msg[:200]}")
+                    else:
+                        provider.stats.record_error(error_msg)
+                        logger.warning(f"✗ {provider.name} failed: {error_msg[:200]}")
+                    last_error = e
+                    continue
+
+            # All providers tried or none available — check if any are just in cooldown
+            wait_times = [p.stats.time_until_available() for p in self.providers]
+            soonest = min(wait_times) if wait_times else float('inf')
+
+            if soonest <= 0 or soonest == float('inf'):
+                # Either all are truly exhausted (daily limit) or no providers configured
+                break
+
+            if total_waited + soonest > self.WAIT_FOR_PROVIDER_TIMEOUT:
+                break
+
+            logger.info(
+                f"⏳ All providers in cooldown. Waiting {soonest:.0f}s for next available…"
+            )
+            await asyncio.sleep(soonest + 0.5)  # +0.5s buffer
+            total_waited += soonest + 0.5
+            tried.clear()  # Reset tried set — providers may be available now
 
         raise Exception(
             f"All providers failed. Last error: {last_error}. "
